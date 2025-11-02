@@ -1,0 +1,203 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CallPlanner PRO (lite)</title>
+  <link rel="stylesheet" href="styles.css"/>
+</head>
+<body>
+<header>
+  <h1>CallPlanner PRO (lite)</h1>
+  <div><span class="badge">DEMO</span></div>
+</header>
+<div class="container">
+
+  <div class="card">
+    <h3>1) Créer l’unité & collaborateurs</h3>
+    <div class="row">
+      <div>
+        <label>Nom de l’unité</label>
+        <input id="unit_name" placeholder="Ex: Groupe 2 – Urssaf CESU"/>
+      </div>
+      <div>
+        <label>Collaborateurs (séparés par des virgules)</label>
+        <input id="collabs" placeholder="Ex: Laurent, Béatrice, Nathalie"/>
+      </div>
+    </div>
+    <div style="margin-top:8px">
+      <button id="btn_create_unit">Créer l’unité</button>
+    </div>
+    <div id="unit_info" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card">
+    <h3>2) Importer le planning Excel/CSV</h3>
+    <p><small>Modèle attendu: <code>Date | Jour | Collaborateur | Slot | Canal | Statut | Commentaire</code>. Slot ∈ T1..T5, Canal ∈ TEL/CHAT/ABSENCE/FORMATION/REUNION</small></p>
+    <div class="row">
+      <input type="file" id="file_input" accept=".xlsx,.csv" />
+      <button id="btn_import">Importer</button>
+    </div>
+    <div style="margin-top:8px">
+      <a class="link" href="/templates/planning_template.csv" download>Télécharger le modèle CSV</a>
+    </div>
+    <div id="import_status"></div>
+  </div>
+
+  <div class="card">
+    <h3>3) Définir les besoins TEL (T1..T5 par date)</h3>
+    <div class="grid3">
+      <input id="need_date" placeholder="AAAA-MM-JJ" />
+      <select id="need_slot">
+        <option>T1</option><option>T2</option><option>T3</option><option>T4</option><option>T5</option>
+      </select>
+      <input id="need_tel" type="number" min="0" value="2" />
+    </div>
+    <div style="margin-top:8px">
+      <button id="btn_add_need">Ajouter besoin</button>
+    </div>
+    <div id="needs_list" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card">
+    <h3>4) Définir les souhaits collaborateurs</h3>
+    <div class="row">
+      <input id="wish_agent" placeholder="Nom collaborateur (exact)" />
+      <select id="wish_dow">
+        <option value="1">Lundi</option>
+        <option value="2">Mardi</option>
+        <option value="3">Mercredi</option>
+        <option value="4">Jeudi</option>
+        <option value="5">Vendredi</option>
+        <option value="6">Samedi</option>
+        <option value="7">Dimanche</option>
+      </select>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <select id="wish_slot">
+        <option>T1</option><option>T2</option><option>T3</option><option>T4</option><option>T5</option>
+      </select>
+      <select id="wish_prefer">
+        <option value="true">Préfère</option>
+        <option value="false">Ne souhaite pas</option>
+      </select>
+    </div>
+    <div style="margin-top:8px">
+      <button id="btn_add_wish">Ajouter souhait</button>
+    </div>
+    <div id="wishes_list" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card">
+    <h3>5) Calculer & remplir automatiquement le planning</h3>
+    <button id="btn_auto">Calculer les affectations TEL</button>
+    <div id="auto_status" style="margin-top:8px"></div>
+    <div style="margin-top:8px">
+      <a id="export_link" class="link" href="#" style="display:none">📥 Exporter le planning (Excel)</a>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>6) Demandes d’échanges (exemple rapide)</h3>
+    <div class="grid3">
+      <input id="cr_date" placeholder="AAAA-MM-JJ" />
+      <select id="cr_slot"><option>T1</option><option>T2</option><option>T3</option><option>T4</option><option>T5</option></select>
+      <input id="cr_from_to" placeholder="Ex: Laurent -> Béatrice" />
+    </div>
+    <div style="margin-top:8px">
+      <button id="btn_cr_send">Envoyer la demande</button>
+      <a class="link" href="/manager" target="_blank">Espace Manager (approbations)</a>
+    </div>
+    <div id="cr_status" style="margin-top:8px"></div>
+  </div>
+
+</div>
+
+<script>
+let unitId = null;
+let needs = []; // local staging
+let wishes = [];
+
+async function post(url, data){
+  const r = await fetch(url, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(data)});
+  if(!r.ok) throw new Error(await r.text());
+  return await r.json();
+}
+
+document.getElementById('btn_create_unit').onclick = async () => {
+  const name = document.getElementById('unit_name').value.trim();
+  const collabs = document.getElementById('collabs').value.split(',').map(s=>s.trim()).filter(Boolean);
+  const res = await post('/api/unit', { name, collaborators: collabs });
+  unitId = res.unitId;
+  document.getElementById('unit_info').innerHTML = `<div class="alert ok">Unité créée: <b>${res.name}</b> – Collaborateurs: ${res.collaborators.map(c=>c.name).join(', ')}</div>`;
+};
+
+document.getElementById('btn_import').onclick = async () => {
+  if(!unitId){ alert("Créez d'abord l'unité."); return; }
+  const fi = document.getElementById('file_input');
+  if(!fi.files[0]){ alert("Choisissez un fichier .xlsx ou .csv"); return; }
+  const fd = new FormData();
+  fd.append('file', fi.files[0]);
+  const r = await fetch(`/api/unit/${unitId}/import`, { method:'POST', body: fd });
+  const j = await r.json();
+  if(j.ok){
+    document.getElementById('import_status').innerHTML = `<div class="alert ok">Planning importé (${j.rows} lignes)</div>`;
+  }else{
+    document.getElementById('import_status').innerHTML = `<div class="alert err">${j.error||'Erreur'}</div>`;
+  }
+};
+
+document.getElementById('btn_add_need').onclick = async () => {
+  if(!unitId){ alert("Créez d'abord l'unité."); return; }
+  const date = document.getElementById('need_date').value;
+  const slot = document.getElementById('need_slot').value;
+  const tel = parseInt(document.getElementById('need_tel').value||"0",10);
+  needs.push({ date, slot, tel });
+  await post(`/api/unit/${unitId}/needs`, { items: [{ date, slot, tel }] });
+  document.getElementById('needs_list').innerHTML = `<div class="alert ok">Besoins enregistrés: ${needs.map(n=>`${n.date} ${n.slot} = ${n.tel}`).join(' | ')}</div>`;
+};
+
+document.getElementById('btn_add_wish').onclick = async () => {
+  if(!unitId){ alert("Créez d'abord l'unité."); return; }
+  const agentName = document.getElementById('wish_agent').value.trim();
+  const dayOfWeek = parseInt(document.getElementById('wish_dow').value,10);
+  const slot = document.getElementById('wish_slot').value;
+  const prefer = document.getElementById('wish_prefer').value === "true";
+  wishes.push({ agentName, dayOfWeek, slot, prefer });
+  await post(`/api/unit/${unitId}/wishes`, { items: [{ agentName, dayOfWeek, slot, prefer }] });
+  document.getElementById('wishes_list').innerHTML = `<div class="alert ok">Souhaits: ${wishes.map(w=>`${w.agentName} ${w.prefer?'préfére':'évite'} ${w.slot} (J${w.dayOfWeek})`).join(' | ')}</div>`;
+};
+
+document.getElementById('btn_auto').onclick = async () => {
+  if(!unitId){ alert("Créez d'abord l'unité."); return; }
+  const r = await fetch(`/api/unit/${unitId}/auto_schedule`, { method:'POST' });
+  const j = await r.json();
+  if(j.ok){
+    const alertHtml = (j.alerts||[]).map(a=>{
+      if(a.kind==='missing_tel') return `<div class="alert warn">Manque TEL – ${a.date} ${a.slot} : ${a.missing} non pourvus</div>`;
+      if(a.kind==='conflict') return `<div class="alert err">Conflit – ${a.date} ${a.slot} : ${a.agent} a déjà une autre activité</div>`;
+      return `<div class="alert warn">${JSON.stringify(a)}</div>`;
+    }).join('');
+    document.getElementById('auto_status').innerHTML = `<div class="alert ok">Planning complété. ${j.totalRows} lignes.</div>${alertHtml}`;
+    const link = document.getElementById('export_link');
+    link.href = `/api/unit/${unitId}/export`;
+    link.style.display = 'inline-block';
+  }else{
+    document.getElementById('auto_status').innerHTML = `<div class="alert err">${j.error||'Erreur'}</div>`;
+  }
+};
+
+document.getElementById('btn_cr_send').onclick = async () => {
+  if(!unitId){ alert("Créez d'abord l'unité."); return; }
+  const date = document.getElementById('cr_date').value;
+  const slot = document.getElementById('cr_slot').value;
+  const pair = document.getElementById('cr_from_to').value.split('->').map(s=>s.trim());
+  if(pair.length!==2) { alert("Format attendu: Nom1 -> Nom2"); return; }
+  const [fromAgent, toAgent] = pair;
+  const r = await post(`/api/unit/${unitId}/change_request`, { date, slot, fromAgent, toAgent });
+  document.getElementById('cr_status').innerHTML = `<div class="alert ok">Demande envoyée (#${r.id})</div>`;
+};
+</script>
+</body>
+</html>

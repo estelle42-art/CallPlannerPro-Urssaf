@@ -1,0 +1,100 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Espace Collaborateur – CallPlanner PRO (lite)</title>
+  <link rel="stylesheet" href="styles.css"/>
+</head>
+<body>
+<header>
+  <h1>Espace Collaborateur</h1>
+  <a class="link" href="/" style="font-size:14px">← Accueil</a>
+</header>
+<div class="container">
+
+  <div class="card">
+    <h3>1) Renseigner l'unité</h3>
+    <div class="row">
+      <input id="unit" placeholder="ID unité"/>
+      <button id="btn_load">Charger</button>
+    </div>
+    <div id="unit_info" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card">
+    <h3>2) Demander une plage téléphonique</h3>
+    <div class="row">
+      <select id="agent"></select>
+      <input id="date" placeholder="AAAA-MM-JJ"/>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <select id="slot">
+        <option>T1</option><option>T2</option><option>T3</option><option>T4</option><option>T5</option>
+      </select>
+      <button id="btn_request">Envoyer la demande</button>
+    </div>
+    <div id="req_status" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card">
+    <h3>3) Mes demandes</h3>
+    <div class="row">
+      <select id="filter_agent"></select>
+      <button id="btn_refresh">Actualiser</button>
+    </div>
+    <div id="list" style="margin-top:8px"></div>
+  </div>
+
+</div>
+
+<script>
+let unitId = null;
+let collabs = [];
+
+async function get(url){
+  const r = await fetch(url);
+  if(!r.ok) throw new Error(await r.text());
+  return await r.json();
+}
+async function post(url, data){
+  const r = await fetch(url, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(data)});
+  if(!r.ok) throw new Error(await r.text());
+  return await r.json();
+}
+
+function fillAgents(selectId){
+  const el = document.getElementById(selectId);
+  el.innerHTML = collabs.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+}
+
+document.getElementById('btn_load').onclick = async () => {
+  unitId = document.getElementById('unit').value.trim();
+  const j = await get(`/api/unit/${unitId}`);
+  collabs = j.collaborators || [];
+  document.getElementById('unit_info').innerHTML = `<div class="alert ok">Unité: <b>${j.name}</b> – Collaborateurs: ${collabs.map(c=>c.name).join(', ')}</div>`;
+  fillAgents('agent');
+  fillAgents('filter_agent');
+};
+
+document.getElementById('btn_request').onclick = async () => {
+  if(!unitId){ alert("Chargez d'abord l'unité."); return; }
+  const agent = document.getElementById('agent').value;
+  const date = document.getElementById('date').value;
+  const slot = document.getElementById('slot').value;
+  const j = await post(`/api/unit/${unitId}/tel_request`, { agent, date, slot });
+  document.getElementById('req_status').innerHTML = `<div class="alert ok">Demande envoyée (#${j.id})</div>`;
+};
+
+document.getElementById('btn_refresh').onclick = async () => {
+  if(!unitId){ alert("Chargez d'abord l'unité."); return; }
+  const who = document.getElementById('filter_agent').value;
+  const j = await get(`/api/unit/${unitId}/tel_requests`);
+  const mine = (j.list||[]).filter(x => x.agent === who);
+  const html = mine.map(tr => `<div class="alert ${tr.status==='approved'?'ok':'warn'}">#${tr.id} – ${tr.date} ${tr.slot} – ${tr.status}</div>`).join('');
+  document.getElementById('list').innerHTML = html || '<div class="alert warn">Aucune demande</div>';
+};
+</script>
+</body>
+</html>

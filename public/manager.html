@@ -1,0 +1,95 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Manager – CallPlanner PRO (lite)</title>
+  <link rel="stylesheet" href="styles.css"/>
+</head>
+<body>
+<header>
+  <h1>Espace Manager – Approbations (échanges & demandes TEL)</h1>
+  <a class="link" href="/" style="font-size:14px">← Retour</a>
+</header>
+<div class="container">
+  <div class="card">
+    <div class="row">
+      <input id="m_unit" placeholder="ID unité (copiez depuis l'écran principal)"/>
+      <button id="m_load">Charger</button>
+    </div>
+    <div id="list"></div><div id="list_tel" style="margin-top:16px"></div>
+  </div>
+</div>
+
+<script>
+async function post(url, data){
+  const r = await fetch(url, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(data)});
+  if(!r.ok) throw new Error(await r.text());
+  return await r.json();
+}
+async function get(url){
+  const r = await fetch(url);
+  if(!r.ok) throw new Error(await r.text());
+  return await r.json();
+}
+
+document.getElementById('m_load').onclick = async () => {
+  const unitId = document.getElementById('m_unit').value.trim();
+  const j = await get(`/api/unit/${unitId}/change_requests`);
+  const html = (j.list||[]).map(cr => {
+    return `<div class="card">
+      <b>Demande #${cr.id}</b><br/>
+      ${cr.date} ${cr.slot} – ${cr.fromAgent} → ${cr.toAgent}<br/>
+      Statut: <b>${cr.status}</b><br/>
+      ${cr.status==='pending' ? `<button onclick="approve('${unitId}','${cr.id}')">Approuver</button>` : ''}
+    </div>`;
+  }).join('');
+  document.getElementById('list').innerHTML = html || '<div class="alert warn">Aucune demande</div>';
+};
+
+window.approve = async (unitId, id) => {
+  await post(`/api/unit/${unitId}/change_approve`, { id });
+  alert("Demande approuvée.");
+  document.getElementById('m_load').click();
+};
+
+document.getElementById('m_load').onclick = async () => {
+  const unitId = document.getElementById('m_unit').value.trim();
+  const j = await get(`/api/unit/${unitId}/change_requests`);
+  const html = (j.list||[]).map(cr => {
+    return `<div class="card">
+      <b>Échange #${cr.id}</b><br/>
+      ${cr.date} ${cr.slot} – ${cr.fromAgent} → ${cr.toAgent}<br/>
+      Statut: <b>${cr.status}</b><br/>
+      ${cr.status==='pending' ? `<button onclick="approve('${unitId}','${cr.id}')">Approuver</button>` : ''}
+    </div>`;
+  }).join('');
+  document.getElementById('list').innerHTML = html || '<div class="alert warn">Aucune demande d'échange</div>';
+
+  const j2 = await get(`/api/unit/${unitId}/tel_requests`);
+  const html2 = (j2.list||[]).map(tr => {
+    return `<div class="card">
+      <b>Demande TEL #${tr.id}</b><br/>
+      ${tr.date} ${tr.slot} – ${tr.agent}<br/>
+      Statut: <b>${tr.status}</b><br/>
+      ${tr.status==='pending' ? `<button onclick="approveTel('${unitId}','${tr.id}')">Approuver TEL</button>` : ''}
+    </div>`;
+  }).join('');
+  document.getElementById('list_tel').innerHTML = html2 || '<div class="alert warn">Aucune demande TEL</div>';
+};
+
+window.approve = async (unitId, id) => {
+  await post(`/api/unit/${unitId}/change_approve`, { id });
+  alert("Échange approuvé.");
+  document.getElementById('m_load').click();
+};
+window.approveTel = async (unitId, id) => {
+  const r = await post(`/api/unit/${unitId}/tel_approve`, { id });
+  alert("Demande TEL approuvée.");
+  document.getElementById('m_load').click();
+};
+
+</script>
+</body>
+</html>
